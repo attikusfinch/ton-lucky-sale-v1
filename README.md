@@ -1,8 +1,14 @@
 # Lucky Sale
 
-Контракт листинга одного NFT в базовой рабочей цепочке TON. Продавец указывает полную цену в нативной монете GRAM и по желанию включает Lucky Buy. При цене 10 GRAM и максимальной скидке 50% покупатель может поставить от 5 GRAM до суммы меньше 10 GRAM. Ставка 7 GRAM даёт шанс 70%. Экономика и порядок расчёта описаны в [спецификации](LUCKY_BUY_SPEC.md).
+**English** · [Русский](README.ru.md)
 
-## Проверка в Acton 1.2.1
+Lucky Sale is a smart contract for selling a single NFT on the TON basechain. The seller sets a fixed price in GRAM, the network’s native currency, and can enable **Lucky Buy** by setting the largest discount they will accept.
+
+For an NFT listed at 10 GRAM with a maximum discount of 50%, a buyer can pay 10 GRAM for a guaranteed purchase or stake any amount from 5 GRAM up to, but excluding, 10 GRAM. The chance of winning is the stake divided by the listed price. A 7 GRAM stake gives the buyer a 70% chance of receiving the NFT. If the buyer loses, the NFT stays on sale. In either case, the seller receives the stake after the marketplace fee and royalties. [Contract specification (in Russian)](LUCKY_BUY_SPEC.md)
+
+## Build and test
+
+Run these commands with Acton 1.2.1 from the repository root.
 
 ```sh
 acton build
@@ -11,35 +17,35 @@ acton check
 acton fmt --check
 ```
 
-Тесты запускаются локально. Помимо тестового NFT для воспроизведения сбоев, набор проверяет покупку с опубликованным байткодом NFT Getgems. Файл `tests/fixtures/getgems-nft-item.boc` содержит декодированный `NftItemCodeBoc`. [Источник байткода](https://github.com/getgems-io/nft-contracts/blob/6240ceb9e723edc432fd98260f8b65ac00e7e56c/packages/contracts/nft-item/NftItem.source.ts)
+The tests run locally. They use a test NFT to exercise transfer failures and the published Getgems NFT item bytecode to verify a purchase. The fixture at `tests/fixtures/getgems-nft-item.boc` contains the decoded `NftItemCodeBoc`. [Getgems bytecode source](https://github.com/getgems-io/nft-contracts/blob/6240ceb9e723edc432fd98260f8b65ac00e7e56c/packages/contracts/nft-item/NftItem.source.ts)
 
-## Создание листинга
+## Create a listing
 
-Скрипт берёт адрес продавца из кошелька Acton `deployer`. Обязательные переменные — `NFT_ADDRESS`, `PRICE_NANO` в нанограммах и `LISTING_ID` типа uint64. Для нового листинга того же NFT используйте новый идентификатор. Пример локального запуска с демонстрационным адресом NFT:
+The deployment script uses the Acton wallet named `deployer` as the seller. Set `NFT_ADDRESS`, `PRICE_NANO` (the full price in nanograms), and `LISTING_ID` (a `uint64`). Use a new listing ID when relisting the same NFT. This example deploys the sale in the local emulator with a placeholder NFT address.
 
 ```sh
 NFT_ADDRESS=0:0000000000000000000000000000000000000000000000000000000000000001 \
 PRICE_NANO=10000000000 LISTING_ID=1 acton run deploy-emulation
 ```
 
-Ставки комиссий задаются в долях от 100 000. Для комиссии 2% задайте `FEE_RATE=2000` и `FEE_RECIPIENT`. Для роялти 5% задайте `ROYALTY_RATE=5000` и `ROYALTY_RECIPIENT`. По умолчанию обе ставки равны нулю. Адрес `MARKETPLACE_ADDRESS` может отменить открытый листинг и по умолчанию совпадает с продавцом.
+Fee and royalty rates use a denominator of 100,000. For a 2% marketplace fee, set `FEE_RATE=2000` and `FEE_RECIPIENT`. For a 5% royalty, set `ROYALTY_RATE=5000` and `ROYALTY_RECIPIENT`. Both rates default to zero. The address in `MARKETPLACE_ADDRESS` can cancel an open listing and defaults to the seller’s address.
 
-После деплоя продавец переводит указанный NFT на адрес продажи стандартным сообщением TEP-62 с положительным `forward_amount`, достаточным для обработки уведомления (в локальном тесте 0,02 GRAM). Контракт открывает листинг, когда получает `ownership_assigned` от NFT с адресом продавца в `previous_owner`. Для расчёта нужен NFT, поддерживающий ответ `excesses`. При интеграции проверяйте адрес NFT, его фактического владельца, код продажи и условия листинга.
+After deployment, the seller transfers the NFT to the sale contract using a standard TEP-62 transfer. Set a positive `forward_amount` sufficient to process the ownership notification. The local test uses 0.02 GRAM. The listing opens when the configured NFT sends `ownership_assigned` with the seller as `previous_owner`. To settle the sale, the NFT must also support the `excesses` response. Integrations should verify the NFT address, its current owner, the sale contract code, and the listing terms.
 
-## Сообщения покупателя и продавца
+## Sale messages
 
-| Сообщение | Действие |
+| Message | When to use it |
 | --- | --- |
-| `Configure(price, discount)` | Продавец меняет полную цену и максимальную скидку в базисных пунктах. 5000 означает 50%, 0 выключает Lucky Buy. Версия условий увеличивается |
-| `Buy(termsVersion)` | Покупка за полную цену. Приложить цену плюс 0,20 GRAM |
-| `LuckyBuy(termsVersion, expectedId, stake)` | Платная попытка. Приложить ставку плюс 0,20 GRAM. Взять `expectedId = saleData().attemptId + 1` перед подписью |
-| `Cancel()` | Продавец или маркетплейс возвращает NFT продавцу из открытого листинга. Приложить 0,20 GRAM |
-| `Advance(attemptId)` | Продолжить прерванную операцию. Приложить минимум 0,20 GRAM. При повторной отправке NFT сумма сверх этого минимума увеличивает бюджет передачи |
+| `Configure(price, discount)` | The seller updates the full price and maximum discount. The discount is in basis points. A value of 5000 means 50%, and 0 turns Lucky Buy off. Each update increments the terms version. |
+| `Buy(termsVersion)` | Buy at the full price. Attach the price plus 0.20 GRAM. |
+| `LuckyBuy(termsVersion, expectedId, stake)` | Make a paid attempt. Attach the stake plus 0.20 GRAM. Before signing, read `saleData()` and set `expectedId` to `attemptId + 1`. |
+| `Cancel()` | The seller or marketplace can cancel an open listing and return the NFT to the seller. Attach 0.20 GRAM. |
+| `Advance(attemptId)` | Resume an interrupted operation. Attach at least 0.20 GRAM. When retrying an NFT transfer, any amount above that minimum increases the transfer budget. |
 
-Обёртка Acton находится в [wrappers/LuckySale.gen.tolk](wrappers/LuckySale.gen.tolk). При изменении ABI её можно обновить командой `acton wrapper LuckySale`. Геттер `saleData()` возвращает условия и фазу продажи. Геттер `attemptResult(id)` возвращает покупателя, цену, ставку, исход и выпавшее число для завершённого розыгрыша.
+Use `saleData()` to read the listing terms and current phase. After a draw, `attemptResult(id)` returns the buyer, listed price, stake, outcome, and number drawn. Regenerate the Acton wrapper with `acton wrapper LuckySale` after an ABI change. [Acton wrapper](wrappers/LuckySale.gen.tolk)
 
-Контракт оплачивает газ отдельно от ставки и возвращает покупателю неизрасходованный остаток после расчёта. Для хранения истории он оставляет 0,002 GRAM на операцию. Если клиент вручную оплачивает повторную обработку, остаток этого взноса также получает покупатель. При отмене остаток получает продавец.
+The contract pays gas separately from the stake and reserves 0.002 GRAM per operation to store its history. After settlement, the buyer receives the unused balance, including unused funds attached by anyone who manually retried the operation. On cancellation, the seller receives the unused balance.
 
-## Случайность
+## How the draw works
 
-Контракт фиксирует ставку и отправляет себе внутреннее сообщение. Его обработчик подмешивает логическое время транзакции в генератор TVM и получает случайное число. Результат сохраняется до выплат. Отдельное сообщение может исполниться в том же блоке. Валидатор, формирующий блок, может влиять на исход.
+The contract records the stake and sends itself an internal message. The handler mixes the transaction’s logical time into the TVM random seed, draws a number, and records the result before making payouts. The internal message can execute in the same block as the original purchase request. The validator producing that block can influence the outcome.
